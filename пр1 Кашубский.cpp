@@ -1,92 +1,136 @@
-#include <iostream>
-#include <string>
-#include <regex>
-#include <fstream>
 #include <chrono>
-#include <optional>
-#include <stdexcept>
-#include <utility>
-#include <vector>
+#include <clocale>
+#include <fstream>
 #include <iomanip>
-#include <sstream>
+#include <iostream>
+#include <list>
+#include <regex>
+#include <string>
+#include <vector>
+
 class Lesson {
-public:
-    Lesson(std::string dateStr, std::string classroom, std::string teacher)
-        : classroom_(std::move(classroom)), teacher_(std::move(teacher)) {
-        // Разбираем строку даты на компоненты
-        static const std::regex kDatePartsRegex("([0-9]{4})\\.([0-9]{1,2})\\.([0-9]{1,2})");
-        std::smatch match;
-        if (!std::regex_match(dateStr, match, kDatePartsRegex)) {
-            throw std::invalid_argument("Некорректный формат даты: " + dateStr);
-        }
-        year_ = std::stoi(match[1]);
-        month_ = std::stoi(match[2]);
-        day_ = std::stoi(match[3]);
-        using namespace std::chrono;
-        if (!year_month_day{ year{ year_ }, month{ static_cast<unsigned>(month_) },
-                            day{ static_cast<unsigned>(day_) } }.ok()) {
-            throw std::invalid_argument("Несуществующая дата: " + dateStr);
-        }
-    }
-    std::string GetDate() const {
-        std::ostringstream oss;
-        oss << std::setw(2) << std::setfill('0') << day_ << "."
-            << std::setw(2) << std::setfill('0') << month_ << "."
-            << year_;
-        return oss.str();
-    }
-    const std::string& GetClassroom() const { return classroom_; }
-    const std::string& GetTeacher() const { return teacher_; }
-    friend std::ostream& operator<<(std::ostream& os, const Lesson& l) {
-        return os << "=== Учебное занятие ===\n"
-            << "Дата: " << l.GetDate() << "\n"
-            << "Аудитория: " << l.classroom_ << "\n"
-            << "Преподаватель: " << l.teacher_ << "\n"
-            << "=======================\n";
-    }
 private:
-    int year_;       
-    int month_;
-    int day_;
-    std::string classroom_;
-    std::string teacher_;
+    int year, month, day;
+    std::string classroom;
+    std::string teacher;
+
+public:
+    Lesson(int year, int month, int day, const std::string& classroom, const std::string& teacher)
+        : year(year), month(month), day(day), classroom(classroom), teacher(teacher) {}
+
+    const std::string& GetClassroom() const { return classroom; }
+    const std::string& GetTeacher() const { return teacher; }
+
+    void print() const {
+        std::cout << "=== Учебное занятие ===\n"
+                  << "Дата: " << std::setfill('0') << std::setw(2) << day << "."
+                  << std::setw(2) << month << "." << year << std::setfill(' ') << "\n"
+                  << "Аудитория: " << classroom << "\n"
+                  << "Преподаватель: " << teacher << "\n"
+                  << "=======================\n";
+    }
 };
-std::string regSerch(const std::string& input, const std::string& regexp) {
-    const std::regex pattern(regexp);
-    std::smatch matches;
-    if (!std::regex_search(input, matches, pattern)) {
-        return "";
+
+// Ищет шаблон в строке. Возвращает все найденные группы
+// (элемент 0 - всё совпадение). Если ничего не нашла - пустой вектор.
+std::vector<std::string> RegSearch(const std::string& input, const std::string& pattern) {
+    std::vector<std::string> groups;
+    std::smatch match;
+    if (std::regex_search(input, match, std::regex(pattern))) {
+        for (const auto& group : match) {
+            groups.push_back(group.str());
+        }
     }
-    return matches[0].str();
+    return groups;
 }
-std::optional<Lesson> ParseLesson(const std::string& input) {
-    const std::string date = regSerch(input, "[0-9]{4}\\.[0-9]{1,2}\\.[0-9]{1,2}");
-    const std::string classroom = regSerch(input, "\"[A-Za-z]{1,3}-[0-9]{1,3}\"");
-    const std::string teacher = regSerch(input, "\"[^\"]+\"$");
-    if (date.empty() || classroom.empty() || teacher.empty()) {
-        return std::nullopt;
+
+// Разбирает строку и, если всё верно, добавляет занятие в список
+bool ParseLesson(const std::string& line, std::list<Lesson>& lessons) {
+    namespace ch = std::chrono;
+
+    auto date = RegSearch(line, "([0-9]{4})\\.([0-9]{1,2})\\.([0-9]{1,2})");  // 1 - год, 2 - месяц, 3 - день
+    auto room = RegSearch(line, "\"([A-Za-z]{1,3}-[0-9]{1,3})\"");           // 1 - аудитория
+    auto teacher = RegSearch(line, "\"([^\"]+)\"$");                          // 1 - преподаватель
+    if (date.empty() || room.empty() || teacher.empty()) {
+        return false;
     }
-    try {
-        return Lesson(date, classroom, teacher);
+
+    int y = std::stoi(date[1]);
+    int m = std::stoi(date[2]);
+    int d = std::stoi(date[3]);
+
+    // regex проверил формат, а chrono проверяет, что такая дата существует
+    if (!ch::year_month_day{ch::year{y}, ch::month{static_cast<unsigned>(m)},
+                            ch::day{static_cast<unsigned>(d)}}.ok()) {
+        return false;
     }
-    catch (const std::invalid_argument&) {
-        return std::nullopt;
+
+    lessons.push_back(Lesson(y, m, d, room[1], teacher[1]));
+    return true;
+}
+
+void PrintLessons(const std::list<Lesson>& lessons) {
+    if (lessons.empty()) {
+        std::cout << "Ничего не найдено\n";
+        return;
+    }
+    for (const auto& lesson : lessons) {
+        lesson.print();
     }
 }
+
 int main() {
     setlocale(0, "");
     std::ifstream inputFile("input.txt");
-    std::vector<Lesson> lessons; 
+    if (!inputFile) {
+        std::cout << "Ошибка: не удалось открыть input.txt\n";
+        return 1;
+    }
+
+    std::list<Lesson> lessons;
     std::string line;
     while (std::getline(inputFile, line)) {
         if (line.empty()) continue;
-        auto lesson = ParseLesson(line);
-        if (lesson.has_value()) {
-            lessons.push_back(lesson.value()); 
-        }
+        ParseLesson(line, lessons);
     }
-    for (const auto& l : lessons) {
-        std::cout << l;
+
+    // Меню
+    std::string choice;
+    while (true) {
+        std::cout << "\n    Меню    \n"
+                  << "1 - Показать все занятия\n"
+                  << "2 - Сортировать по преподавателю\n"
+                  << "3 - Фильтр по аудитории\n"
+                  << "0 - Выход\n"
+                  << "Выбор: ";
+        if (!std::getline(std::cin, choice) || choice == "0") {
+            break;
+        }
+
+        if (choice == "1") {
+            PrintLessons(lessons);
+        }
+        else if (choice == "2") {
+            lessons.sort([](const Lesson& a, const Lesson& b) {
+                return a.GetTeacher() < b.GetTeacher();
+            });
+            PrintLessons(lessons);
+        }
+        else if (choice == "3") {
+            std::cout << "Введите аудиторию (например A-101): ";
+            std::string room;
+            std::getline(std::cin, room);
+            std::list<Lesson> filtered;
+            for (const auto& lesson : lessons) {
+                if (lesson.GetClassroom() == room) {
+                    filtered.push_back(lesson);
+                }
+            }
+            PrintLessons(filtered);
+        }
+        else {
+            std::cout << "Неверный пункт меню\n";
+        }
     }
     return 0;
 }
