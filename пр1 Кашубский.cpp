@@ -22,12 +22,11 @@ public:
     const std::string& GetTeacher() const { return teacher; }
 
     void print() const {
-        std::cout << "=== Учебное занятие ===\n"
+        std::cout << "    Учебное занятие    \n"
                   << "Дата: " << std::setfill('0') << std::setw(2) << day << "."
                   << std::setw(2) << month << "." << year << std::setfill(' ') << "\n"
                   << "Аудитория: " << classroom << "\n"
-                  << "Преподаватель: " << teacher << "\n"
-                  << "=======================\n";
+                  << "Преподаватель: " << teacher << "\n";
     }
 };
 
